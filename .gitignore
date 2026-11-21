@@ -1,0 +1,9 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+data/raw/
+data/processed/*.csv
+!data/processed/merged_reviews.csv
+*.json.gz
+.env
