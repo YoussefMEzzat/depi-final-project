@@ -1,0 +1,684 @@
+{
+    "cells": [
+        {
+            "cell_type": "code",
+            "execution_count": 1,
+            "id": "3e2f7c42",
+            "metadata": {},
+            "outputs": [
+                {
+                    "name": "stdout",
+                    "output_type": "stream",
+                    "text": [
+                        "\u2705 All libraries imported successfully.\n"
+                    ]
+                }
+            ],
+            "source": [
+                "# ----------------------------\n",
+                "# Core numerical & data libraries\n",
+                "# ----------------------------\n",
+                "import numpy as np                     # Numerical operations (arrays, math functions)\n",
+                "import pandas as pd                     # Data manipulation using DataFrames\n",
+                "\n",
+                "# ----------------------------\n",
+                "# Visualization libraries\n",
+                "# ----------------------------\n",
+                "import matplotlib.pyplot as plt         # General purpose plotting\n",
+                "import seaborn as sns                   # Statistical data visualization (built on matplotlib)\n",
+                "\n",
+                "# ----------------------------\n",
+                "# Model persistence\n",
+                "# ----------------------------\n",
+                "import joblib                           # Saving/loading trained models to/from disk\n",
+                "\n",
+                "# ----------------------------\n",
+                "# Notebook / plotting settings\n",
+                "# ----------------------------\n",
+                "%matplotlib inline\n",
+                "sns.set_style(\"whitegrid\")              # Clean, readable plot style\n",
+                "plt.rcParams[\"figure.figsize\"] = (8, 5)  # Default figure size\n",
+                "RANDOM_STATE = 42                        # Fixed seed used everywhere for reproducibility\n",
+                "\n",
+                "print(\"\u2705 All libraries imported successfully.\")"
+            ]
+        },
+        {
+            "cell_type": "code",
+            "execution_count": 11,
+            "id": "1f75c9cd",
+            "metadata": {},
+            "outputs": [
+                {
+                    "data": {
+                        "application/vnd.microsoft.datawrangler.viewer.v0+json": {
+                            "columns": [
+                                {
+                                    "name": "index",
+                                    "rawType": "int64",
+                                    "type": "integer"
+                                },
+                                {
+                                    "name": "id",
+                                    "rawType": "str",
+                                    "type": "string"
+                                },
+                                {
+                                    "name": "source",
+                                    "rawType": "str",
+                                    "type": "string"
+                                },
+                                {
+                                    "name": "item_id",
+                                    "rawType": "str",
+                                    "type": "string"
+                                },
+                                {
+                                    "name": "review",
+                                    "rawType": "str",
+                                    "type": "string"
+                                },
+                                {
+                                    "name": "rating",
+                                    "rawType": "int64",
+                                    "type": "integer"
+                                },
+                                {
+                                    "name": "date",
+                                    "rawType": "str",
+                                    "type": "string"
+                                }
+                            ],
+                            "ref": "46132196-05d9-4ccd-ad0f-77473f8f8b06",
+                            "rows": [
+                                [
+                                    "89988",
+                                    "food_49990",
+                                    "food",
+                                    "food_item_9990_5",
+                                    "Delicious! And, despite other reviews complaining about the service, our server seemed stressed, but was still friendly and attentive.\\nWe had the delicious bacon wrapped dates, lamb skewers, surf and turf skewers, veggie empanadas (amazing!), salmon toasts, steak salad (surprisingly, one of my favorites. The steak was tender and cooked to perfection, and complemented the salad very well). My mom had a sangria, which was very nice. I admit I stole a few (or more) sips! All in all, we ended up getting just enough food for 4 people, and left totally satisfied by all the flavors and textures, without being \\\"vegas buffet stuffed\\\".",
+                                    "5",
+                                    "unknown"
+                                ],
+                                [
+                                    "89989",
+                                    "food_49991",
+                                    "food",
+                                    "food_item_9991_5",
+                                    "Lawry's has always been the 'default' place to go to whenever a big celebrational dinner was called for. I also have never understood how Circus Circus keeps missing being imploded. So it took a personal recommendation from someone I trust PLUS the Yelp reviews to agree to try someplace new.\\nThe atmosphere has a 'step-back-in-time' feel that starts as you go down the hallway into the restaurant. Gone is the Circus Circus clutter to be replaced by professional and attentive employees, fabulous food, and intimate surroundings. \\nI ordered the petite filet mingnon, salad, and garlic mashed pototes, carrots came with. The bread basket had several types of bread. I was so glad not to be disappointed and plan on heading back for lunch with a few skeptical friends. After all I was skeptical too!",
+                                    "5",
+                                    "unknown"
+                                ],
+                                [
+                                    "89990",
+                                    "food_49992",
+                                    "food",
+                                    "food_item_9992_5",
+                                    "An old-school trolley park. Trolley Parks were originally picnic groves built by the trolley companies to get the workin' folk to ride the trollies on the weekend. Picnic groves, begat dance pavilions, which begat amusement parks. Not many left. Coney Island is the most famous. Dorney Park is still around. Willow Grove Park, the closest to me as a kid is no more. Kennywood is still privately owned. On the National Register. Awesome old-timey wooden coasters as well as those new fangled tubular steel coasters. The Racer and Phantom's Revenge are my favorites. Both old and new. They both have their charms. Well maintained. It's not Disneyland, but that just adds to the charm. I love the various signs and pictures discussing the history of the place. Food? It's batter dipped, it deep fried. It's salty. It's sugar, It's chocolate. It's all-American.",
+                                    "5",
+                                    "unknown"
+                                ],
+                                [
+                                    "89991",
+                                    "food_49993",
+                                    "food",
+                                    "food_item_9993_5",
+                                    "I love love love the Dane County Farmer's Market! I'm going to miss it so much once I go back to London... where the majority of them are pretentious and only sell \\\"specialties.\\\" I'll settle for a classically awesome Farmer's Market any day!\\n\\nI love buying my produce directly from the farmers! Knowing that your money goes directly to them is great. There are also stalls selling baked goods, cheese, honey, mushrooms, plants, and even gourds. \\n\\nI've been enough times to know where all my favorite things are! When all my shopping is done, I love to settle down on a picnic blanket, have some lunch, and just people watch. \\n\\nP.S. Go around 12-1 for the best last minute deals! Lots of the pastry places start selling their goods 2-for-1!",
+                                    "5",
+                                    "unknown"
+                                ],
+                                [
+                                    "89992",
+                                    "food_49994",
+                                    "food",
+                                    "food_item_9994_5",
+                                    "Friendly and knowledgable servers, great food, music and ambiance. Do not be put off by the mostly fish menu, it's super fresh and you can try something new. Good prices and great fun.",
+                                    "5",
+                                    "unknown"
+                                ],
+                                [
+                                    "89993",
+                                    "food_49995",
+                                    "food",
+                                    "food_item_9995_5",
+                                    "Look good to me Burger Bar will look",
+                                    "5",
+                                    "unknown"
+                                ],
+                                [
+                                    "89994",
+                                    "food_49996",
+                                    "food",
+                                    "food_item_9996_5",
+                                    "When we were going to Vegas, everyone said: The buffet's are a ripoff, don't do it, you get more for your money when you eat at a restaurant... Okay, maybe.\\n\\nBut the buffets have their draws. First of all, Harrah's has great promotions. If you sign up for a Total Rewards club, you save on the buffet price, and you get a coupon book for $5 off the buffet, so it doesn't end up being too bad of a deal.\\n\\nAnyway... the food at Flavors: We actually ended up here twice. Once for dinner, once for brunch. Both were excellent. I completely disagree with statements about typical buffets when it comes to this place. Everything was good. A full, fresh, full of options salad bar, a seafood bar, an omelet station, prime rib carved, pasta, pizza, mexican bar (make tacos, enchiladas, anything you want), GELATO, and many flavors of it. I didn't even make it to the dessert bar, but they had sooooo much there as well. \\n\\nI thought everything was extremely fresh and even the display was nicer than I expected. It was CLEAN. Refreshed. Nothing spilled all over the place. Really, it was a great place, and I think if you're trying to please a group of people - it's perfect. They have everything. I think it was around $25 a person with our coupon for dinner, and a little less for brunch.",
+                                    "5",
+                                    "unknown"
+                                ],
+                                [
+                                    "89995",
+                                    "food_49997",
+                                    "food",
+                                    "food_item_9997_5",
+                                    "This is a difficult one due to the stellar ratings that this place gets time and time again. i will have to say that i walked in with very high expectations.\\n\\nWe walked in to celebrate a reunion of sorts, from seeing a bunch of friends in Las Vegas after a long time of living in different areas of the country. On top of that, 2 of the folks were recently promoted, and 2 more recently had kids...\\n\\nThe food did not disappoint, and most of the recommendations were right on the money. here is what i enjoyed:\\nCrab cakes were as good as people said\\nThe spinach was as good as everyone says...\\\"bacon in every bite\\\"\\nWe also had asparagus, lobster mac which were good, but not earth shattering.\\nFor dinner, i had split with another big eater the Wagyu Rib Eye (medium rare of course, not some other overcooked way to eat very high quality beef) - and it was excellent.\\n\\nAs far as the rating, i would say that it met my expectations, making it at best 4 stars, but since i knowingly went in with very high expectations due to the postings i pre-reviewed, my expectations exceeded most other places that i ever go to.\\n\\nif i have to go to a nice dinner in LV, i will come here again. The price mirrors most places that one would call \\\"a nice restaurant\\\". you wont leave here on the cheap, but at the same time you wont leave feeling underwhelmed either. you will get a great meal, with great wait staff that wont rush you out and will serve you and entertain.\\n\\nThe waiters did make an effort above and beyond the call of duty. One of our group was bragging about how he \\\"doesnt drink beverages with fruit or vegetables\\\" as a real man. Amongst the guys, we all cracked up when the waiter \\\"couldnt help it\\\" to bring his red bull vodka with a mint leaf. yes the rest of us gave him extra tip just for that!",
+                                    "5",
+                                    "unknown"
+                                ],
+                                [
+                                    "89996",
+                                    "food_49998",
+                                    "food",
+                                    "food_item_9998_5",
+                                    "Stayed here for Thanksgiving 2008. Hotel room was good. Like their orange shampoo/conditioner and lotion. The lobby has an unusual smell. It must be their cleaning agent. Hard to describe, it's like an over powering baby powder smell. Ate at the Grand Lux Cafe which is run by the people that do Cheesecake Factory. Food was good and large portions.",
+                                    "5",
+                                    "unknown"
+                                ],
+                                [
+                                    "89997",
+                                    "food_49999",
+                                    "food",
+                                    "food_item_9999_5",
+                                    "The food here is so delicious. We've only eaten here a couple times but it was enough to decide we wanted to have our wedding dinner here. We had about 25 people and they did an excellent job. My glass was always full (water, champagne, wine.. :) and service was quick and friendly. We setup the large party family style menu, so there were good sized portions and a little bit of everything. I worried the quality would not be as good as a regular dinner since it was scaled up in portion, but everything was just perfect. Some of my family is picky (and my dad decided to order outside of the menu we setup) but even they all raved that it was a great dinner.\\n\\nAs others said, the drinks are really pricey. The first time we came here my husband got a $12 beer I think but it was so good he started ordering them online when we got back to CA :) But if you are looking for a nice dinner out while in Vegas, definitely try this place because the food is so good. \\n\\nOH, and I almost forgot the best part. For our dessert, they asked if we wanted the standard desserts from the large party menu or a wedding cake. I opted for the wedding cake so we wouldn't have to hire another person to do that. We were so impressed with the outcome. The only input I had to give was the flavors/ colors I wanted and I showed them our wedding website and asked if they could do something like it. It was like something straight outta Cake Boss! It was so well detailed. I guess the chefs here can do anything. It looked great and tasted great too. \\n\\nThank you Fiamma, and hats off to the chef! :)",
+                                    "5",
+                                    "unknown"
+                                ]
+                            ],
+                            "shape": {
+                                "columns": 6,
+                                "rows": 10
+                            }
+                        },
+                        "text/html": [
+                            "<div>\n",
+                            "<style scoped>\n",
+                            "    .dataframe tbody tr th:only-of-type {\n",
+                            "        vertical-align: middle;\n",
+                            "    }\n",
+                            "\n",
+                            "    .dataframe tbody tr th {\n",
+                            "        vertical-align: top;\n",
+                            "    }\n",
+                            "\n",
+                            "    .dataframe thead th {\n",
+                            "        text-align: right;\n",
+                            "    }\n",
+                            "</style>\n",
+                            "<table border=\"1\" class=\"dataframe\">\n",
+                            "  <thead>\n",
+                            "    <tr style=\"text-align: right;\">\n",
+                            "      <th></th>\n",
+                            "      <th>id</th>\n",
+                            "      <th>source</th>\n",
+                            "      <th>item_id</th>\n",
+                            "      <th>review</th>\n",
+                            "      <th>rating</th>\n",
+                            "      <th>date</th>\n",
+                            "    </tr>\n",
+                            "  </thead>\n",
+                            "  <tbody>\n",
+                            "    <tr>\n",
+                            "      <th>89988</th>\n",
+                            "      <td>food_49990</td>\n",
+                            "      <td>food</td>\n",
+                            "      <td>food_item_9990_5</td>\n",
+                            "      <td>Delicious! And, despite other reviews complain...</td>\n",
+                            "      <td>5</td>\n",
+                            "      <td>unknown</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>89989</th>\n",
+                            "      <td>food_49991</td>\n",
+                            "      <td>food</td>\n",
+                            "      <td>food_item_9991_5</td>\n",
+                            "      <td>Lawry's has always been the 'default' place to...</td>\n",
+                            "      <td>5</td>\n",
+                            "      <td>unknown</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>89990</th>\n",
+                            "      <td>food_49992</td>\n",
+                            "      <td>food</td>\n",
+                            "      <td>food_item_9992_5</td>\n",
+                            "      <td>An old-school trolley park. Trolley Parks were...</td>\n",
+                            "      <td>5</td>\n",
+                            "      <td>unknown</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>89991</th>\n",
+                            "      <td>food_49993</td>\n",
+                            "      <td>food</td>\n",
+                            "      <td>food_item_9993_5</td>\n",
+                            "      <td>I love love love the Dane County Farmer's Mark...</td>\n",
+                            "      <td>5</td>\n",
+                            "      <td>unknown</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>89992</th>\n",
+                            "      <td>food_49994</td>\n",
+                            "      <td>food</td>\n",
+                            "      <td>food_item_9994_5</td>\n",
+                            "      <td>Friendly and knowledgable servers, great food,...</td>\n",
+                            "      <td>5</td>\n",
+                            "      <td>unknown</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>89993</th>\n",
+                            "      <td>food_49995</td>\n",
+                            "      <td>food</td>\n",
+                            "      <td>food_item_9995_5</td>\n",
+                            "      <td>Look good to me Burger Bar will look</td>\n",
+                            "      <td>5</td>\n",
+                            "      <td>unknown</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>89994</th>\n",
+                            "      <td>food_49996</td>\n",
+                            "      <td>food</td>\n",
+                            "      <td>food_item_9996_5</td>\n",
+                            "      <td>When we were going to Vegas, everyone said: Th...</td>\n",
+                            "      <td>5</td>\n",
+                            "      <td>unknown</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>89995</th>\n",
+                            "      <td>food_49997</td>\n",
+                            "      <td>food</td>\n",
+                            "      <td>food_item_9997_5</td>\n",
+                            "      <td>This is a difficult one due to the stellar rat...</td>\n",
+                            "      <td>5</td>\n",
+                            "      <td>unknown</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>89996</th>\n",
+                            "      <td>food_49998</td>\n",
+                            "      <td>food</td>\n",
+                            "      <td>food_item_9998_5</td>\n",
+                            "      <td>Stayed here for Thanksgiving 2008. Hotel room ...</td>\n",
+                            "      <td>5</td>\n",
+                            "      <td>unknown</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>89997</th>\n",
+                            "      <td>food_49999</td>\n",
+                            "      <td>food</td>\n",
+                            "      <td>food_item_9999_5</td>\n",
+                            "      <td>The food here is so delicious. We've only eate...</td>\n",
+                            "      <td>5</td>\n",
+                            "      <td>unknown</td>\n",
+                            "    </tr>\n",
+                            "  </tbody>\n",
+                            "</table>\n",
+                            "</div>"
+                        ],
+                        "text/plain": [
+                            "               id source           item_id  \\\n",
+                            "89988  food_49990   food  food_item_9990_5   \n",
+                            "89989  food_49991   food  food_item_9991_5   \n",
+                            "89990  food_49992   food  food_item_9992_5   \n",
+                            "89991  food_49993   food  food_item_9993_5   \n",
+                            "89992  food_49994   food  food_item_9994_5   \n",
+                            "89993  food_49995   food  food_item_9995_5   \n",
+                            "89994  food_49996   food  food_item_9996_5   \n",
+                            "89995  food_49997   food  food_item_9997_5   \n",
+                            "89996  food_49998   food  food_item_9998_5   \n",
+                            "89997  food_49999   food  food_item_9999_5   \n",
+                            "\n",
+                            "                                                  review  rating     date  \n",
+                            "89988  Delicious! And, despite other reviews complain...       5  unknown  \n",
+                            "89989  Lawry's has always been the 'default' place to...       5  unknown  \n",
+                            "89990  An old-school trolley park. Trolley Parks were...       5  unknown  \n",
+                            "89991  I love love love the Dane County Farmer's Mark...       5  unknown  \n",
+                            "89992  Friendly and knowledgable servers, great food,...       5  unknown  \n",
+                            "89993               Look good to me Burger Bar will look       5  unknown  \n",
+                            "89994  When we were going to Vegas, everyone said: Th...       5  unknown  \n",
+                            "89995  This is a difficult one due to the stellar rat...       5  unknown  \n",
+                            "89996  Stayed here for Thanksgiving 2008. Hotel room ...       5  unknown  \n",
+                            "89997  The food here is so delicious. We've only eate...       5  unknown  "
+                        ]
+                    },
+                    "execution_count": 11,
+                    "metadata": {},
+                    "output_type": "execute_result"
+                }
+            ],
+            "source": [
+                "df = pd.read_csv(\"data/merged_reviews.csv\")\n",
+                "df.tail(10)"
+            ]
+        },
+        {
+            "cell_type": "code",
+            "execution_count": 5,
+            "id": "d99ecfb6",
+            "metadata": {},
+            "outputs": [
+                {
+                    "name": "stdout",
+                    "output_type": "stream",
+                    "text": [
+                        "<class 'pandas.DataFrame'>\n",
+                        "RangeIndex: 89998 entries, 0 to 89997\n",
+                        "Data columns (total 6 columns):\n",
+                        " #   Column   Non-Null Count  Dtype\n",
+                        "---  ------   --------------  -----\n",
+                        " 0   id       89998 non-null  str  \n",
+                        " 1   source   89998 non-null  str  \n",
+                        " 2   item_id  89998 non-null  str  \n",
+                        " 3   review   89998 non-null  str  \n",
+                        " 4   rating   89998 non-null  int64\n",
+                        " 5   date     89998 non-null  str  \n",
+                        "dtypes: int64(1), str(5)\n",
+                        "memory usage: 61.9 MB\n"
+                    ]
+                }
+            ],
+            "source": [
+                "df.info()"
+            ]
+        },
+        {
+            "cell_type": "code",
+            "execution_count": 6,
+            "id": "d0b7dbc7",
+            "metadata": {},
+            "outputs": [
+                {
+                    "data": {
+                        "application/vnd.microsoft.datawrangler.viewer.v0+json": {
+                            "columns": [
+                                {
+                                    "name": "index",
+                                    "rawType": "str",
+                                    "type": "string"
+                                },
+                                {
+                                    "name": "rating",
+                                    "rawType": "float64",
+                                    "type": "float"
+                                }
+                            ],
+                            "ref": "b216f402-78b7-4974-a2a3-2ba2aa6b2089",
+                            "rows": [
+                                [
+                                    "count",
+                                    "89998.0"
+                                ],
+                                [
+                                    "mean",
+                                    "3.531189581990711"
+                                ],
+                                [
+                                    "std",
+                                    "1.453089755019591"
+                                ],
+                                [
+                                    "min",
+                                    "1.0"
+                                ],
+                                [
+                                    "25%",
+                                    "2.0"
+                                ],
+                                [
+                                    "50%",
+                                    "4.0"
+                                ],
+                                [
+                                    "75%",
+                                    "5.0"
+                                ],
+                                [
+                                    "max",
+                                    "5.0"
+                                ]
+                            ],
+                            "shape": {
+                                "columns": 1,
+                                "rows": 8
+                            }
+                        },
+                        "text/html": [
+                            "<div>\n",
+                            "<style scoped>\n",
+                            "    .dataframe tbody tr th:only-of-type {\n",
+                            "        vertical-align: middle;\n",
+                            "    }\n",
+                            "\n",
+                            "    .dataframe tbody tr th {\n",
+                            "        vertical-align: top;\n",
+                            "    }\n",
+                            "\n",
+                            "    .dataframe thead th {\n",
+                            "        text-align: right;\n",
+                            "    }\n",
+                            "</style>\n",
+                            "<table border=\"1\" class=\"dataframe\">\n",
+                            "  <thead>\n",
+                            "    <tr style=\"text-align: right;\">\n",
+                            "      <th></th>\n",
+                            "      <th>rating</th>\n",
+                            "    </tr>\n",
+                            "  </thead>\n",
+                            "  <tbody>\n",
+                            "    <tr>\n",
+                            "      <th>count</th>\n",
+                            "      <td>89998.00000</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>mean</th>\n",
+                            "      <td>3.53119</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>std</th>\n",
+                            "      <td>1.45309</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>min</th>\n",
+                            "      <td>1.00000</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>25%</th>\n",
+                            "      <td>2.00000</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>50%</th>\n",
+                            "      <td>4.00000</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>75%</th>\n",
+                            "      <td>5.00000</td>\n",
+                            "    </tr>\n",
+                            "    <tr>\n",
+                            "      <th>max</th>\n",
+                            "      <td>5.00000</td>\n",
+                            "    </tr>\n",
+                            "  </tbody>\n",
+                            "</table>\n",
+                            "</div>"
+                        ],
+                        "text/plain": [
+                            "            rating\n",
+                            "count  89998.00000\n",
+                            "mean       3.53119\n",
+                            "std        1.45309\n",
+                            "min        1.00000\n",
+                            "25%        2.00000\n",
+                            "50%        4.00000\n",
+                            "75%        5.00000\n",
+                            "max        5.00000"
+                        ]
+                    },
+                    "execution_count": 6,
+                    "metadata": {},
+                    "output_type": "execute_result"
+                }
+            ],
+            "source": [
+                "df.describe()"
+            ]
+        },
+        {
+            "cell_type": "code",
+            "execution_count": 10,
+            "id": "dd0d4fe5",
+            "metadata": {},
+            "outputs": [
+                {
+                    "data": {
+                        "application/vnd.microsoft.datawrangler.viewer.v0+json": {
+                            "columns": [
+                                {
+                                    "name": "index",
+                                    "rawType": "str",
+                                    "type": "string"
+                                },
+                                {
+                                    "name": "0",
+                                    "rawType": "int64",
+                                    "type": "integer"
+                                }
+                            ],
+                            "ref": "5c42d333-2a41-4f49-bae6-0f2dd498b0b5",
+                            "rows": [
+                                [
+                                    "id",
+                                    "0"
+                                ],
+                                [
+                                    "source",
+                                    "0"
+                                ],
+                                [
+                                    "item_id",
+                                    "0"
+                                ],
+                                [
+                                    "review",
+                                    "0"
+                                ],
+                                [
+                                    "rating",
+                                    "0"
+                                ],
+                                [
+                                    "date",
+                                    "0"
+                                ]
+                            ],
+                            "shape": {
+                                "columns": 1,
+                                "rows": 6
+                            }
+                        },
+                        "text/plain": [
+                            "id         0\n",
+                            "source     0\n",
+                            "item_id    0\n",
+                            "review     0\n",
+                            "rating     0\n",
+                            "date       0\n",
+                            "dtype: int64"
+                        ]
+                    },
+                    "execution_count": 10,
+                    "metadata": {},
+                    "output_type": "execute_result"
+                }
+            ],
+            "source": [
+                "df.isnull().sum()"
+            ]
+        },
+        {
+            "cell_type": "code",
+            "execution_count": 8,
+            "id": "1e52da71",
+            "metadata": {},
+            "outputs": [
+                {
+                    "data": {
+                        "text/plain": [
+                            "np.int64(0)"
+                        ]
+                    },
+                    "execution_count": 8,
+                    "metadata": {},
+                    "output_type": "execute_result"
+                }
+            ],
+            "source": [
+                "# Duplicate rows\n",
+                "df.duplicated().sum()"
+            ]
+        },
+        {
+            "cell_type": "code",
+            "execution_count": null,
+            "id": "ffdc56a2",
+            "metadata": {},
+            "outputs": [],
+            "source": [
+                "# ----------------------------\n",
+                "# Data cleaning\n",
+                "# ----------------------------\n",
+                "\n",
+                "clean_df = df.copy()\n",
+                "\n",
+                "# Normalize string columns and review text\n",
+                "for column in [\"id\", \"source\", \"item_id\", \"review\", \"date\"]:\n",
+                "    clean_df[column] = clean_df[column].astype(\"string\").str.strip()\n",
+                "\n",
+                "clean_df[\"source\"] = clean_df[\"source\"].str.lower()\n",
+                "clean_df[\"review\"] = clean_df[\"review\"].str.replace(r\"\\s+\", \" \", regex=True).str.strip()\n",
+                "\n",
+                "# Convert missing-date markers into true missing values and parse dates\n",
+                "missing_markers = {\"\", \"unknown\", \"n/a\", \"na\", \"none\", \"null\"}\n",
+                "clean_df[\"date\"] = clean_df[\"date\"].where(\n",
+                "    ~clean_df[\"date\"].str.lower().isin(missing_markers),\n",
+                "    pd.NA,\n",
+                ").astype(\"string\")\n",
+                "clean_df[\"date_clean\"] = pd.to_datetime(clean_df[\"date\"], errors=\"coerce\")\n",
+                "\n",
+                "# Keep only valid, numeric ratings from 1 to 5\n",
+                "clean_df[\"rating\"] = pd.to_numeric(clean_df[\"rating\"], errors=\"coerce\")\n",
+                "clean_df = clean_df.loc[clean_df[\"rating\"].between(1, 5)].copy()\n",
+                "clean_df[\"rating\"] = clean_df[\"rating\"].astype(\"int64\")\n",
+                "\n",
+                "# Remove rows that are exact duplicates after normalization\n",
+                "clean_df = clean_df.drop_duplicates().copy()\n",
+                "\n",
+                "# Keep only rows with the identifiers and review text required for analysis\n",
+                "required_columns = [\"id\", \"source\", \"item_id\", \"review\", \"rating\"]\n",
+                "clean_df = clean_df.dropna(subset=required_columns).copy()\n",
+                "\n",
+                "# Save a separate cleaned dataset; do not overwrite the raw source\n",
+                "clean_df.to_csv(\"data/cleaned_merged_reviews.csv\", index=False)\n",
+                "\n",
+                "print(f\"Cleaned rows: {len(clean_df):,}\")\n",
+                "print(f\"Removed rows: {len(df) - len(clean_df):,}\")\n",
+                "print(f\"Missing cleaned dates: {clean_df['date_clean'].isna().sum():,}\")\n",
+                "clean_df.info()\n"
+            ]
+        }
+    ],
+    "metadata": {
+        "kernelspec": {
+            "display_name": "Python 3",
+            "language": "python",
+            "name": "python3"
+        },
+        "language_info": {
+            "codemirror_mode": {
+                "name": "ipython",
+                "version": 3
+            },
+            "file_extension": ".py",
+            "mimetype": "text/x-python",
+            "name": "python",
+            "nbconvert_exporter": "python",
+            "pygments_lexer": "ipython3",
+            "version": "3.14.0"
+        }
+    },
+    "nbformat": 4,
+    "nbformat_minor": 5
+}
