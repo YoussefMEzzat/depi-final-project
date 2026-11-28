@@ -8,9 +8,11 @@ SQLAlchemy
 transformers
 torch
 
-# Visualization (if not using Power BI)
+# Visualization / dashboard
 matplotlib
 seaborn
+streamlit
+altair
 
 # Testing
 pytest

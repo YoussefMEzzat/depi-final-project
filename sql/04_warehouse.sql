@@ -75,3 +75,17 @@ CREATE TABLE IF NOT EXISTS dw.fact_review_sentiment (
 CREATE INDEX IF NOT EXISTS idx_fact_date      ON dw.fact_review_sentiment (date_key);
 CREATE INDEX IF NOT EXISTS idx_fact_product   ON dw.fact_review_sentiment (product_key);
 CREATE INDEX IF NOT EXISTS idx_fact_sentiment ON dw.fact_review_sentiment (sentiment_key);
+
+-- Model evaluation per run (FR-2 / success criterion "Model evaluation").
+-- Reference = star-rating band (1-2 NEGATIVE, 3 NEUTRAL, 4-5 POSITIVE): a PROXY, not verified ground truth.
+CREATE TABLE IF NOT EXISTS dw.model_evaluation (
+    eval_id        BIGSERIAL PRIMARY KEY,
+    run_id         TEXT,
+    model_id       TEXT NOT NULL,
+    reference      TEXT NOT NULL DEFAULT 'rating_band_proxy',
+    n_reviews      INT  NOT NULL,
+    accuracy       NUMERIC(6,4) NOT NULL,
+    macro_f1       NUMERIC(6,4) NOT NULL,
+    per_class      JSONB NOT NULL,       -- precision / recall / f1 / support per class
+    evaluated_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);

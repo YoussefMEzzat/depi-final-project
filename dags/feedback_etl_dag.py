@@ -1,7 +1,7 @@
 """AI FOR FEEDBACK – scheduled ETL DAG (FR-4.1, FR-4.2).
 
 init_schema -> start_run -> ingest_csv -> qg_ingestion -> enrich_sentiment
-            -> qg_enrichment -> load_warehouse -> qg_warehouse -> finish_run
+            -> qg_enrichment -> load_warehouse -> qg_warehouse -> evaluate_model -> finish_run
 
 * Retries: every task retries (default 2x, 2 min apart); all steps are idempotent,
   so a retry never creates duplicate records.
@@ -106,12 +106,18 @@ def ai_for_feedback_etl():
         return pipeline.quality_gate_warehouse(run_id)
 
     @task
+    def evaluate_model(run_id=None):
+        from src import pipeline
+        return pipeline.evaluate_model(run_id)
+
+    @task
     def finish_run(run_id=None):
         from src import pipeline
         pipeline.finish_run(run_id, "success")
 
     (init_schema() >> start_run() >> ingest_csv() >> qg_ingestion() >> enrich_sentiment()
-     >> qg_enrichment() >> load_warehouse() >> qg_warehouse() >> finish_run())
+     >> qg_enrichment() >> load_warehouse() >> qg_warehouse() >> evaluate_model()
+     >> finish_run())
 
 
 ai_for_feedback_etl()

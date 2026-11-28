@@ -262,6 +262,53 @@ def quality_gate_warehouse(run_id: str) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# 4. Model evaluation
+# ---------------------------------------------------------------------------
+CLASSES = ("NEGATIVE", "NEUTRAL", "POSITIVE")
+
+
+def compute_metrics(pairs: dict[tuple[str, str], int]) -> dict:
+    """pairs[(actual, predicted)] = count  ->  accuracy, macro-F1, per-class P/R/F1."""
+    n = sum(pairs.values())
+    correct = sum(pairs.get((c, c), 0) for c in CLASSES)
+    per_class = {}
+    for c in CLASSES:
+        tp = pairs.get((c, c), 0)
+        pred = sum(v for (a, p), v in pairs.items() if p == c)
+        support = sum(v for (a, p), v in pairs.items() if a == c)
+        precision = tp / pred if pred else 0.0
+        recall = tp / support if support else 0.0
+        f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
+        per_class[c] = {"precision": round(precision, 4), "recall": round(recall, 4),
+                        "f1": round(f1, 4), "support": support}
+    return {"n_reviews": n, "accuracy": round(correct / n, 4) if n else 0.0,
+            "macro_f1": round(sum(v["f1"] for v in per_class.values()) / len(CLASSES), 4),
+            "per_class": per_class}
+
+
+def evaluate_model(run_id: str) -> dict:
+    """Compares predictions with the star-rating band for every model in the warehouse.
+    NFR-08: the rating band is a proxy, so results are labelled 'rating_band_proxy'."""
+    import json
+    results = {}
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute("SELECT model_id, rating_band, predicted, review_count FROM dw.v_model_vs_rating")
+        by_model: dict[str, dict] = {}
+        for model_id, actual, predicted, count in cur.fetchall():
+            by_model.setdefault(model_id, {})[(actual, predicted)] = count
+        for model_id, pairs in by_model.items():
+            m = compute_metrics(pairs)
+            cur.execute("""INSERT INTO dw.model_evaluation
+                               (run_id, model_id, n_reviews, accuracy, macro_f1, per_class)
+                           VALUES (%s, %s, %s, %s, %s, %s)""",
+                        (run_id, model_id, m["n_reviews"], m["accuracy"], m["macro_f1"],
+                         json.dumps(m["per_class"])))
+            results[model_id] = {k: m[k] for k in ("n_reviews", "accuracy", "macro_f1")}
+            log.info("Evaluation %s vs rating proxy: %s", model_id, results[model_id])
+    return results
+
+
+# ---------------------------------------------------------------------------
 def _assert_checks(gate: str, checks: dict[str, bool]) -> dict:
     for name, ok in checks.items():
         log.info("[%s gate] %-60s %s", gate, name, "PASS" if ok else "FAIL")

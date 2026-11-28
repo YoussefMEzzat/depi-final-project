@@ -80,6 +80,18 @@ def test_end_to_end_idempotent(env, monkeypatch):
         cur.execute("SELECT COUNT(*) FROM processing_errors WHERE stage = 'inference'")
         assert cur.fetchone()[0] == 2                     # one per attempt
 
+    ev = pipeline.evaluate_model("run2")["fake/3-class"]
+    assert ev["n_reviews"] == 4 and ev["accuracy"] == 1.0  # keyword fake agrees with every rating band
+
+
+def test_database_unavailable_fails_visibly(monkeypatch):
+    """Scenario 'Database unavailable': the step raises (Airflow marks the task failed and retries)."""
+    import psycopg2
+    from src import config, pipeline
+    monkeypatch.setitem(config.POSTGRES, "port", 1)
+    with pytest.raises(psycopg2.OperationalError):
+        pipeline.start_run("no-db")
+
 
 def test_quality_gate_blocks_bad_file(env, monkeypatch):
     from src import config, pipeline

@@ -30,6 +30,7 @@ def main() -> None:
         pipeline.quality_gate_enrichment(run_id)
         pipeline.load_warehouse(run_id)
         pipeline.quality_gate_warehouse(run_id)
+        pipeline.evaluate_model(run_id)
     except Exception as e:
         pipeline.finish_run(run_id, "failed", f"{type(e).__name__}: {e}")
         raise

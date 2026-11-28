@@ -6,7 +6,7 @@ DEPI (Digital Egypt Pioneers Initiative) · Microsoft Data Engineer Track · Gra
 
 A scheduled, AI-powered ETL pipeline that turns unstructured customer reviews into traceable sentiment records, SQL-ready summaries, and an analytics dashboard.
 
-> **Status:** Ingestion, cleaning, ETL, data warehouse and Airflow DAG implemented (M1–M4). Dashboard and final evaluation in progress.
+> **Status:** Ingestion, cleaning, ETL, data warehouse, Airflow DAG, model evaluation and dashboard implemented (M1–M4). Remaining: run evidence, manual-label evaluation sample, final report.
 
 ---
 
@@ -132,7 +132,8 @@ The final schema will be validated against the selected dataset.
 │   ├── 04_warehouse.sql          # dw star schema
 │   ├── 05_warehouse_views.sql    # dashboard marts
 │   └── warehouse_load.sql        # incremental fact/dim load
-├── tests/                        # unit + end-to-end tests
+├── dashboard/app.py              # Streamlit dashboard
+├── tests/                        # unit + end-to-end + failure-scenario tests
 ├── docker/  docker-compose.yml   # Airflow + PostgreSQL stack
 ├── data cleaning/                # cleaning notebooks
 ├── all_reviews_combined.csv      # 94,998 cleaned reviews (pipeline input)
@@ -153,9 +154,9 @@ cp .env.example .env          # set POSTGRES_PASSWORD
 docker compose up -d --build
 ```
 
-1. Open **http://localhost:8080**, enable the DAG **`ai_for_feedback_etl`** and click ▶ Trigger.
+1. Open **http://localhost:8080** (Airflow), enable the DAG **`ai_for_feedback_etl`** and click ▶ Trigger.
 2. The first run downloads the sentiment model (~500 MB) and enriches `INFERENCE_MAX_ROWS` reviews (default 5,000). Every later run continues with the next pending reviews. To process a different amount, use *Trigger with config* → `{"max_rows": 1000}` (`0` = all).
-3. Connect Power BI to `localhost:5433` (database from `.env`) and import the views in schema `dw`.
+3. Open the dashboard at **http://localhost:8501**. Power BI can also connect to `localhost:5433` (database from `.env`) and import the views in schema `dw`.
 
 ### Option B — Local Python, no Airflow
 
@@ -164,6 +165,7 @@ python -m venv .venv && .venv\Scripts\activate      # Linux/macOS: source .venv/
 pip install -r requirements.txt
 cp .env.example .env                                 # point it at your PostgreSQL
 python -m src.run_pipeline --max-rows 500           # same steps as the DAG, run once
+streamlit run dashboard/app.py                       # dashboard on http://localhost:8501
 ```
 
 ### Tests
@@ -177,7 +179,7 @@ TEST_POSTGRES_DB=feedback_test pytest tests          # + end-to-end test; DROPS 
 
 ```
 init_schema → start_run → ingest_csv → qg_ingestion → enrich_sentiment
-            → qg_enrichment → load_warehouse → qg_warehouse → finish_run
+            → qg_enrichment → load_warehouse → qg_warehouse → evaluate_model → finish_run
 ```
 
 | Task | What it does |
@@ -190,6 +192,7 @@ init_schema → start_run → ingest_csv → qg_ingestion → enrich_sentiment
 | `qg_enrichment` | Every enriched row has label, score, model id and timestamp; raw ↔ enriched statuses match; failed ratio ≤ 5 % |
 | `load_warehouse` | Incremental upsert into the `dw` star schema (`sql/warehouse_load.sql`) |
 | `qg_warehouse` | Fact rows = successful enriched rows; sentiment distribution matches |
+| `evaluate_model` | Accuracy, macro-F1 and per-class P/R/F1 of each model against the star-rating band, saved in `dw.model_evaluation`. The rating band is a **proxy**, not verified ground truth (NFR-08) |
 | `finish_run` | Marks the run `success`. Any failed task marks it `failed` with the reason |
 
 All tasks retry twice (2 min apart). `max_active_runs=1`, schedule `@daily` (`ETL_SCHEDULE`).
@@ -218,6 +221,8 @@ Star schema; grain = one successfully enriched review.
 | `dim_rating` | Star rating 1–5 and its band (proxy only, not ground truth) |
 
 **Views for the dashboard:** `dw.v_review_sentiment` (flat table for Power BI), `dw.v_sentiment_by_month`, `dw.v_product_sentiment` (net sentiment, % negative, avg rating), `dw.v_category_sentiment`, `dw.v_model_vs_rating` (confusion-matrix input), `dw.v_pipeline_runs`.
+**Dashboard (`dashboard/app.py`, Streamlit):** Overview (KPIs, sentiment by category, monthly trend), Products (most negative / positive, net sentiment vs rating), Model evaluation (metrics + confusion matrix), Pipeline health (reconciliation, runs, errors). Every chart has hover tooltips and a data-table view.
+
 **Reconciliation:** `v_run_reconciliation` (per run, `diff` must be 0) and `v_source_reconciliation` (raw = enriched + failed + pending).
 
 ## Roadmap

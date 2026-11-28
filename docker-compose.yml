@@ -1,5 +1,6 @@
 # One-command local stack:  docker compose up -d --build
 #   Airflow UI  -> http://localhost:8080   (DAG: ai_for_feedback_etl)
+#   Dashboard   -> http://localhost:8501
 #   PostgreSQL  -> localhost:5433, db = POSTGRES_DB from .env (connect Power BI here)
 services:
   postgres:
@@ -44,6 +45,23 @@ services:
     volumes:
       - .:/opt/airflow/project
       - hfcache:/opt/airflow/hf-cache      # model downloaded once, reused across restarts
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: docker/Dashboard.Dockerfile
+    command: streamlit run dashboard/app.py --server.port 8501 --server.address 0.0.0.0
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8501:8501"
+    env_file: .env
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+    volumes:
+      - .:/app
 
 volumes:
   pgdata:
