@@ -30,6 +30,37 @@ def init_db() -> None:
     with connection() as conn:
         init_schema(conn)
     log.info("Schema ready (raw/enriched/tracking + dw star schema)")
+    load_manual_labels()
+
+
+def load_manual_labels(path: str | None = None) -> int:
+    """Loads the human-labeled sample (if the file exists). Re-run safe: the table mirrors the file."""
+    import os
+
+    import pandas as pd
+    from src.inference.sentiment_model import normalize_label
+
+    path = path or config.MANUAL_LABELS_PATH
+    if not os.path.exists(path):
+        log.info("No manual labels file at %s (optional)", path)
+        return 0
+    df = pd.read_csv(path, dtype=str, keep_default_na=False)
+    rows, skipped = [], 0
+    for sid, label, labeler in zip(df["source_review_id"], df["manual_label"], df.get("labeler", [""] * len(df))):
+        if not label.strip():
+            continue
+        try:
+            rows.append((sid.strip(), normalize_label(label), labeler.strip() or None))
+        except ValueError:
+            skipped += 1
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute("TRUNCATE manual_labels")
+        if rows:
+            execute_values(cur, "INSERT INTO manual_labels (source_review_id, label, labeler) VALUES %s "
+                                "ON CONFLICT (source_review_id) DO UPDATE SET label = EXCLUDED.label, "
+                                "labeler = EXCLUDED.labeler", rows)
+    log.info("Manual labels loaded: %d (skipped %d unrecognized)", len(rows), skipped)
+    return len(rows)
 
 
 def start_run(run_id: str) -> None:
@@ -149,8 +180,9 @@ def enrich(run_id: str, max_rows: int | None = None, model: SentimentModel | Non
             cur.execute(f"""
                 SELECT source_review_id, product, category, original_text, review_date_raw,
                        rating, inference_attempts
-                FROM raw_feedback WHERE status = 'pending'
-                ORDER BY id {'LIMIT %s' if max_rows else ''}""", (max_rows,) if max_rows else None)
+                FROM raw_feedback r WHERE status = 'pending'
+                ORDER BY EXISTS (SELECT 1 FROM manual_labels m
+                                 WHERE m.source_review_id = r.source_review_id) DESC, id {'LIMIT %s' if max_rows else ''}""", (max_rows,) if max_rows else None)
             pending = cur.fetchall()
         stats["selected"] = len(pending)
         log.info("Enriching %d pending rows with %s", len(pending), model.model_id)
@@ -196,6 +228,11 @@ def enrich(run_id: str, max_rows: int | None = None, model: SentimentModel | Non
             done = start + len(chunk)
             log.info("  %d/%d rows | %.1f rows/s", done, len(pending), done / max(time.time() - t0, 1e-6))
 
+    seconds = round(time.time() - t0, 1)
+    stats["seconds"] = seconds
+    stats["rows_per_sec"] = round((stats["enriched"] + stats["failed"] + stats["retry_later"]) / seconds, 2) if seconds else None
+    with connection() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE processing_runs SET enrich_seconds = %s WHERE run_id = %s", (seconds, run_id))
     log.info("Enrichment %s: %s", run_id, stats)
     return stats
 
@@ -287,24 +324,33 @@ def compute_metrics(pairs: dict[tuple[str, str], int]) -> dict:
 
 
 def evaluate_model(run_id: str) -> dict:
-    """Compares predictions with the star-rating band for every model in the warehouse.
-    NFR-08: the rating band is a proxy, so results are labelled 'rating_band_proxy'."""
+    """Scores every model against two references and stores both in dw.model_evaluation:
+    * 'manual_labels'      – the human-labeled sample (ground truth), when available;
+    * 'rating_band_proxy'  – the star-rating band (proxy only, NFR-08)."""
     import json
+    references = {
+        "rating_band_proxy": "SELECT model_id, rating_band, predicted, review_count FROM dw.v_model_vs_rating",
+        "manual_labels": "SELECT model_id, actual, predicted, review_count FROM dw.v_model_vs_manual",
+    }
     results = {}
     with connection() as conn, conn.cursor() as cur:
-        cur.execute("SELECT model_id, rating_band, predicted, review_count FROM dw.v_model_vs_rating")
-        by_model: dict[str, dict] = {}
-        for model_id, actual, predicted, count in cur.fetchall():
-            by_model.setdefault(model_id, {})[(actual, predicted)] = count
-        for model_id, pairs in by_model.items():
-            m = compute_metrics(pairs)
-            cur.execute("""INSERT INTO dw.model_evaluation
-                               (run_id, model_id, n_reviews, accuracy, macro_f1, per_class)
-                           VALUES (%s, %s, %s, %s, %s, %s)""",
-                        (run_id, model_id, m["n_reviews"], m["accuracy"], m["macro_f1"],
-                         json.dumps(m["per_class"])))
-            results[model_id] = {k: m[k] for k in ("n_reviews", "accuracy", "macro_f1")}
-            log.info("Evaluation %s vs rating proxy: %s", model_id, results[model_id])
+        for reference, sql in references.items():
+            cur.execute(sql)
+            by_model: dict[str, dict] = {}
+            for model_id, actual, predicted, count in cur.fetchall():
+                by_model.setdefault(model_id, {})[(actual, predicted)] = count
+            for model_id, pairs in by_model.items():
+                m = compute_metrics(pairs)
+                cur.execute("""INSERT INTO dw.model_evaluation
+                                   (run_id, model_id, reference, n_reviews, accuracy, macro_f1, per_class)
+                               VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                            (run_id, model_id, reference, m["n_reviews"], m["accuracy"], m["macro_f1"],
+                             json.dumps(m["per_class"])))
+                key = f"{model_id} vs {reference}"
+                results[key] = {k: m[k] for k in ("n_reviews", "accuracy", "macro_f1")}
+                log.info("Evaluation %s: %s", key, results[key])
+    if not any(k.endswith("manual_labels") for k in results):
+        log.info("No manual-label evaluation yet (data/labels/manual_labels.csv missing or not enriched)")
     return results
 
 

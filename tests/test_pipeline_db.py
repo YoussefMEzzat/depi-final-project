@@ -38,6 +38,8 @@ def _run(pipeline, run_id, csv):
     pipeline.start_run(run_id)
     ing = pipeline.ingest(run_id, csv)
     enr = pipeline.enrich(run_id, max_rows=0, model=_model())
+    assert enr.pop("seconds") >= 0 and "rows_per_sec" in enr
+    enr.pop("rows_per_sec")
     wh = pipeline.load_warehouse(run_id)
     pipeline.quality_gate_warehouse(run_id)
     pipeline.finish_run(run_id)
@@ -80,8 +82,36 @@ def test_end_to_end_idempotent(env, monkeypatch):
         cur.execute("SELECT COUNT(*) FROM processing_errors WHERE stage = 'inference'")
         assert cur.fetchone()[0] == 2                     # one per attempt
 
-    ev = pipeline.evaluate_model("run2")["fake/3-class"]
-    assert ev["n_reviews"] == 4 and ev["accuracy"] == 1.0  # keyword fake agrees with every rating band
+    ev = pipeline.evaluate_model("run2")
+    proxy = ev["fake/3-class vs rating_band_proxy"]
+    assert proxy["n_reviews"] == 4 and proxy["accuracy"] == 1.0  # keyword fake agrees with every rating band
+    assert not any(k.endswith("manual_labels") for k in ev)      # no labels file yet
+
+
+def test_manual_labels_evaluation(env, tmp_path, monkeypatch):
+    from src import config, pipeline
+    monkeypatch.setattr(config, "MAX_INVALID_RATIO", 0.5)
+    labels = tmp_path / "manual_labels.csv"
+    labels.write_text("source_review_id,category,review,manual_label,labeler\n"
+                      "p3,product,x,neutral,omar\n"       # lower-case accepted
+                      "p1,product,x,POSITIVE,omar\n"
+                      "p2,product,x,POSITIVE,sayed\n"     # model says NEGATIVE -> one error
+                      "f1,food,x,,\n"                     # unlabeled -> ignored
+                      "f2,food,x,maybe,amr\n", encoding="utf-8")  # invalid -> skipped
+    monkeypatch.setattr(config, "MANUAL_LABELS_PATH", str(labels))
+    pipeline.init_db()
+    assert pipeline.load_manual_labels() == 3
+    pipeline.start_run("m")
+    pipeline.ingest("m", env)
+    enr = pipeline.enrich("m", max_rows=3, model=_model())
+    assert enr["seconds"] >= 0
+    from src.storage.db import connection
+    with connection() as conn, conn.cursor() as cur:   # labeled rows are enriched first
+        cur.execute("SELECT source_review_id FROM enriched_feedback ORDER BY 1")
+        assert [r[0] for r in cur.fetchall()] == ["p1", "p2", "p3"]
+    pipeline.load_warehouse("m")
+    manual = pipeline.evaluate_model("m")["fake/3-class vs manual_labels"]
+    assert manual == {"n_reviews": 3, "accuracy": 0.6667, "macro_f1": 0.5556}
 
 
 def test_database_unavailable_fails_visibly(monkeypatch):

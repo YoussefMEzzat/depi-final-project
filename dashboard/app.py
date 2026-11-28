@@ -151,27 +151,40 @@ with tab_products:
     ).properties(height=320), use_container_width=True)
 
 # ---- Model evaluation ------------------------------------------------------------
-with tab_model:
-    ev = q("""SELECT DISTINCT ON (model_id) model_id, n_reviews, accuracy, macro_f1, per_class, evaluated_at
-              FROM dw.model_evaluation ORDER BY model_id, evaluated_at DESC""")
-    st.warning("Reference labels are the star-rating band (1–2 negative, 3 neutral, 4–5 positive). "
-               "This is a proxy, not verified ground-truth sentiment (NFR-08).")
+def render_model_tab():
+    REF_TITLES = {"manual_labels": "Human-labeled sample (ground truth)",
+                  "rating_band_proxy": "Star-rating band (proxy, not ground truth – NFR-08)"}
+    ev = q("""SELECT DISTINCT ON (model_id, reference) model_id, reference, n_reviews, accuracy,
+                     macro_f1, per_class, evaluated_at
+              FROM dw.model_evaluation ORDER BY model_id, reference, evaluated_at DESC""")
     if ev.empty:
         st.info("No evaluation yet — it runs as the `evaluate_model` task of the DAG.")
-    for _, r in ev.iterrows():
+        return
+    refs = [r for r in REF_TITLES if r in set(ev.reference)]
+    if "manual_labels" not in refs:
+        st.info("Only the star-rating proxy is available. Label `data/labels/labeling_sample.csv` "
+                "(see data/labels/README.md) to get a ground-truth evaluation.")
+    reference = st.radio("Reference", refs, format_func=REF_TITLES.get, horizontal=True)
+    if reference == "rating_band_proxy":
+        st.warning("Reference = star-rating band (1–2 negative, 3 neutral, 4–5 positive). "
+                   "A 3-star review is often a complaint, so NEUTRAL scores here understate the model.")
+    for _, r in ev[ev.reference == reference].iterrows():
         st.subheader(r.model_id)
         m = st.columns(3)
         m[0].metric("Reviews evaluated", f"{r.n_reviews:,}")
         m[1].metric("Accuracy", f"{float(r.accuracy):.3f}")
         m[2].metric("Macro-F1", f"{float(r.macro_f1):.3f}")
-        pc = pd.DataFrame(r.per_class).T.reset_index(names="class")
+        pc = pd.DataFrame(r.per_class).T.reset_index(names="class")[["class", "precision", "recall", "f1", "support"]]
         st.dataframe(pc, hide_index=True)
-    cm = q("SELECT model_id, rating_band AS actual, predicted, review_count FROM dw.v_model_vs_rating")
+    view = "dw.v_model_vs_manual" if reference == "manual_labels" else "dw.v_model_vs_rating"
+    actual_col = "actual" if reference == "manual_labels" else "rating_band"
+    cm = q(f"SELECT model_id, {actual_col} AS actual, predicted, review_count FROM {view}")
     if not cm.empty:
-        st.subheader("Confusion matrix (rows = rating band, columns = predicted)")
+        st.subheader("Confusion matrix (rows = reference, columns = predicted)")
         cm["pct_of_actual"] = 100 * cm.review_count / cm.groupby(["model_id", "actual"]).review_count.transform("sum")
         heat = alt.Chart(cm).encode(
-            x=alt.X("predicted:N", sort=SENTIMENTS, axis=alt.Axis(labelAngle=0)), y=alt.Y("actual:N", sort=SENTIMENTS))
+            x=alt.X("predicted:N", sort=SENTIMENTS, axis=alt.Axis(labelAngle=0)),
+            y=alt.Y("actual:N", sort=SENTIMENTS))
         st.altair_chart((heat.mark_rect(stroke="white", strokeWidth=2).encode(
             color=alt.Color("pct_of_actual:Q", scale=alt.Scale(scheme="blues", domain=[0, 100]), title="% of row"),
             tooltip=["actual", "predicted", alt.Tooltip("review_count:Q", format=","),
@@ -180,6 +193,10 @@ with tab_model:
                 text=alt.Text("review_count:Q", format=","),
                 color=alt.condition("datum.pct_of_actual > 55", alt.value("white"), alt.value("#191919")))
         ).properties(height=260, width=420))
+
+
+with tab_model:
+    render_model_tab()
 
 # ---- Pipeline health -------------------------------------------------------------
 with tab_ops:
@@ -193,8 +210,16 @@ with tab_ops:
     ok = r.raw_rows == r.enriched + r.failed + r.pending
     st.markdown(("✅ **Reconciled:** raw = enriched + failed + pending" if ok
                  else "⚠️ **Not reconciled:** raw ≠ enriched + failed + pending"))
+    runs = q("SELECT * FROM dw.v_pipeline_runs")
+    speed = runs.dropna(subset=["rows_per_sec"])
+    if not speed.empty:
+        s1, s2 = st.columns(2)
+        s1.metric("Inference speed (latest run)", f"{speed.rows_per_sec.iloc[0]:.1f} reviews/s",
+                  help="Performance baseline (NFR-03), measured on this machine")
+        s2.metric("Estimated time for all pending",
+                  f"{r.pending / speed.rows_per_sec.iloc[0] / 60:.0f} min" if speed.rows_per_sec.iloc[0] else "–")
     st.subheader("Pipeline runs")
-    st.dataframe(q("SELECT * FROM dw.v_pipeline_runs"), hide_index=True, use_container_width=True)
+    st.dataframe(runs, hide_index=True, use_container_width=True)
     st.subheader("Latest processing errors")
     st.dataframe(q("""SELECT created_at, run_id, stage, source_review_id, attempt, reason
                       FROM processing_errors ORDER BY created_at DESC LIMIT 200"""),

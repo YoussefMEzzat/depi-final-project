@@ -33,6 +33,9 @@ INFERENCE_MAX_ROWS = int(os.getenv("INFERENCE_MAX_ROWS", 5_000))
 # after which it is marked 'failed' (never given a fabricated label).
 MAX_RETRIES = int(os.getenv("MAX_RETRIES", 3))
 
+# ---- Evaluation ------------------------------------------------------------
+MANUAL_LABELS_PATH = os.getenv("MANUAL_LABELS_PATH", str(PROJECT_ROOT / "data" / "labels" / "manual_labels.csv"))
+
 # ---- Quality gates (FR-4.2) -------------------------------------------------
 # A run fails its quality gate when more than this share of rows is rejected / fails.
 MAX_INVALID_RATIO = float(os.getenv("MAX_INVALID_RATIO", 0.05))

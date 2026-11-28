@@ -83,3 +83,14 @@ ALTER TABLE processing_errors ADD CONSTRAINT processing_errors_stage_check
     CHECK (stage IN ('ingestion','validation','inference','load','quality','warehouse'));
 
 CREATE INDEX IF NOT EXISTS idx_raw_status ON raw_feedback (status);
+
+-- Human-labeled evaluation sample (data/labels/manual_labels.csv) and enrichment timing (NFR-03)
+CREATE TABLE IF NOT EXISTS manual_labels (
+    source_review_id TEXT PRIMARY KEY,
+    label            TEXT NOT NULL CHECK (label IN ('POSITIVE','NEUTRAL','NEGATIVE')),
+    labeler          TEXT,
+    loaded_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+ALTER TABLE processing_runs
+    ADD COLUMN IF NOT EXISTS enrich_seconds NUMERIC;   -- wall time of the inference step

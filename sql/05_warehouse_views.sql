@@ -65,10 +65,22 @@ JOIN dw.dim_model mo    ON mo.model_key = f.model_key
 GROUP BY mo.model_id, r.rating_band, s.sentiment_label;
 
 -- Pipeline health for the dashboard's operations page
-CREATE OR REPLACE VIEW dw.v_pipeline_runs AS
+DROP VIEW IF EXISTS dw.v_pipeline_runs;
+CREATE VIEW dw.v_pipeline_runs AS
 SELECT run_id, status, started_at, finished_at,
        EXTRACT(EPOCH FROM (finished_at - started_at))::INT AS duration_sec,
        rows_received, rows_invalid, rows_duplicate, rows_inserted,
-       rows_enriched, rows_failed, error_message
+       rows_enriched, rows_failed,
+       ROUND(enrich_seconds, 1) AS enrich_seconds,
+       ROUND((rows_enriched + rows_failed) / NULLIF(enrich_seconds, 0), 2) AS rows_per_sec,
+       error_message
 FROM processing_runs
 ORDER BY started_at DESC;
+
+-- Predicted sentiment vs. human labels (ground truth) for the labeled sample
+CREATE OR REPLACE VIEW dw.v_model_vs_manual AS
+SELECT e.model_id, m.label AS actual, e.sentiment AS predicted, COUNT(*) AS review_count
+FROM manual_labels m
+JOIN enriched_feedback e ON e.source_review_id = m.source_review_id
+WHERE e.processing_status = 'success'
+GROUP BY e.model_id, m.label, e.sentiment;

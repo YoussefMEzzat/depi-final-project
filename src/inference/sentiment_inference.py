@@ -1,3 +1,7 @@
+# LEGACY (kept for reference): first inference prototype.
+# Superseded by src/inference/sentiment_model.py + src/pipeline.py (used by the Airflow DAG).
+# Its SST-2 model is binary (no NEUTRAL class), which does not meet FR-2.1, and it writes to the
+# separate table review_sentiments instead of enriched_feedback.
 import os
 import torch
 import psycopg2
