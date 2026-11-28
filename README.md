@@ -6,7 +6,7 @@ DEPI (Digital Egypt Pioneers Initiative) · Microsoft Data Engineer Track · Gra
 
 A scheduled, AI-powered ETL pipeline that turns unstructured customer reviews into traceable sentiment records, SQL-ready summaries, and an analytics dashboard.
 
-> **Status:** Planning phase (Oct 2026). Implementation is added milestone by milestone (M1 → M6). Tools, dataset, and performance targets are proposals until confirmed by the team and instructor.
+> **Status:** Ingestion, cleaning, ETL, data warehouse and Airflow DAG implemented (M1–M4). Dashboard and final evaluation in progress.
 
 ---
 
@@ -114,47 +114,111 @@ The final schema will be validated against the selected dataset.
 
 ## Project Structure
 
-> Proposed layout; will be updated as modules are implemented.
-
 ```
 .
-├── dags/                 # Airflow DAG(s)
+├── dags/feedback_etl_dag.py      # Airflow DAG
 ├── src/
-│   ├── ingestion/        # CSV reader, schema validation
-│   ├── preprocessing/    # Cleaning, normalization, deduplication
-│   ├── inference/        # Hugging Face sentiment module
-│   └── storage/          # PostgreSQL loaders, upserts
-├── sql/                  # Schema, views, quality queries
-├── dashboard/            # Dashboard files / notebooks
-├── data/                 # Sample / permitted CSV (no sensitive data)
-├── tests/                # Cleaning, dedup, and pipeline tests
-├── docs/                 # Project documentation, diagrams
-├── .env.example          # Environment variable template
-├── requirements.txt
-└── README.md
+│   ├── config.py                 # all settings from .env
+│   ├── pipeline.py               # ETL steps + quality gates (used by DAG and CLI)
+│   ├── run_pipeline.py           # run the whole ETL once without Airflow
+│   ├── ingestion/csv_reader.py   # chunked CSV reader, schema + row validation, dedup
+│   ├── preprocessing/text_cleaning.py
+│   ├── inference/sentiment_model.py   # 3-class HF model, failure isolation
+│   └── storage/db.py             # connection + schema init
+├── sql/
+│   ├── 01_schema.sql             # raw / enriched / runs / errors
+│   ├── 02_views.sql              # summaries + reconciliation views
+│   ├── 03_clean_reviews.sql
+│   ├── 04_warehouse.sql          # dw star schema
+│   ├── 05_warehouse_views.sql    # dashboard marts
+│   └── warehouse_load.sql        # incremental fact/dim load
+├── tests/                        # unit + end-to-end tests
+├── docker/  docker-compose.yml   # Airflow + PostgreSQL stack
+├── data cleaning/                # cleaning notebooks
+├── all_reviews_combined.csv      # 94,998 cleaned reviews (pipeline input)
+├── .env.example
+└── requirements.txt
 ```
 
 ## Getting Started
 
-> Detailed setup and run steps will be completed at milestone M5. The outline below is the target workflow.
+### Option A — Docker (Airflow + PostgreSQL, recommended)
 
-**Prerequisites:** Python 3.x, PostgreSQL, Apache Airflow, and a machine able to run the selected Hugging Face model.
+Needs Docker Desktop. The first build downloads PyTorch (CPU) and takes a few minutes.
 
 ```bash
-# 1. Clone
 git clone https://github.com/sayedelakabawy/depi-final-project.git
 cd depi-final-project
-
-# 2. Create a virtual environment and install dependencies
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-
-# 3. Configure environment (never commit real credentials)
-cp .env.example .env
-
-# 4. Initialize the database schema, then start Airflow and trigger the DAG
+cp .env.example .env          # set POSTGRES_PASSWORD
+docker compose up -d --build
 ```
+
+1. Open **http://localhost:8080**, enable the DAG **`ai_for_feedback_etl`** and click ▶ Trigger.
+2. The first run downloads the sentiment model (~500 MB) and enriches `INFERENCE_MAX_ROWS` reviews (default 5,000). Every later run continues with the next pending reviews. To process a different amount, use *Trigger with config* → `{"max_rows": 1000}` (`0` = all).
+3. Connect Power BI to `localhost:5433` (database from `.env`) and import the views in schema `dw`.
+
+### Option B — Local Python, no Airflow
+
+```bash
+python -m venv .venv && .venv\Scripts\activate      # Linux/macOS: source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env                                 # point it at your PostgreSQL
+python -m src.run_pipeline --max-rows 500           # same steps as the DAG, run once
+```
+
+### Tests
+
+```bash
+pytest tests                                         # unit tests (no DB needed)
+TEST_POSTGRES_DB=feedback_test pytest tests          # + end-to-end test; DROPS all tables in that DB
+```
+
+## ETL Pipeline (Airflow DAG)
+
+```
+init_schema → start_run → ingest_csv → qg_ingestion → enrich_sentiment
+            → qg_enrichment → load_warehouse → qg_warehouse → finish_run
+```
+
+| Task | What it does |
+|---|---|
+| `init_schema` | Creates / upgrades all tables and views (idempotent SQL in `sql/`) |
+| `start_run` | Opens a row in `processing_runs` for this Airflow run |
+| `ingest_csv` | Reads the CSV in chunks, validates each row, logs rejects to `processing_errors`, inserts new rows into `raw_feedback` (duplicates skipped). One transaction: a retry starts clean |
+| `qg_ingestion` | Quality gate: `received = invalid + duplicate + inserted`, invalid ratio ≤ 5 %, no empty ids/text |
+| `enrich_sentiment` | Cleans text into `cleaned_text` (original kept), runs the 3-class Hugging Face model, upserts `enriched_feedback`. A crashing batch is retried row by row; a failing row is retried on later runs up to `MAX_RETRIES`, then marked `failed`, **never given a label** |
+| `qg_enrichment` | Every enriched row has label, score, model id and timestamp; raw ↔ enriched statuses match; failed ratio ≤ 5 % |
+| `load_warehouse` | Incremental upsert into the `dw` star schema (`sql/warehouse_load.sql`) |
+| `qg_warehouse` | Fact rows = successful enriched rows; sentiment distribution matches |
+| `finish_run` | Marks the run `success`. Any failed task marks it `failed` with the reason |
+
+All tasks retry twice (2 min apart). `max_active_runs=1`, schedule `@daily` (`ETL_SCHEDULE`).
+
+**Model:** `cardiffnlp/twitter-roberta-base-sentiment-latest` (POSITIVE / NEUTRAL / NEGATIVE). FR-2.1 needs three classes, so the pipeline refuses binary models such as `distilbert-base-uncased-finetuned-sst-2-english` (used by the earlier script in `src/inference/sentiment_inference.py`). Change it with `MODEL_ID` in `.env`.
+
+## Data Warehouse (schema `dw`)
+
+Star schema; grain = one successfully enriched review.
+
+```
+                  dim_date
+                     │
+   dim_product ── fact_review_sentiment ── dim_sentiment
+                  │                  │
+              dim_model          dim_rating
+```
+
+| Table | Content |
+|---|---|
+| `fact_review_sentiment` | `source_review_id` (PK), FKs, `sentiment_score`, `review_length`, `processed_at`, `run_id` |
+| `dim_date` | `YYYYMMDD` key, year / quarter / month / `year_month` / weekday; key `-1` = unknown (food reviews have no date) |
+| `dim_product` | `product_id` (item_id / ASIN), `category` (`food` / `product`) |
+| `dim_sentiment` | NEGATIVE / NEUTRAL / POSITIVE with value −1 / 0 / +1 |
+| `dim_model` | Model id used for each prediction |
+| `dim_rating` | Star rating 1–5 and its band (proxy only, not ground truth) |
+
+**Views for the dashboard:** `dw.v_review_sentiment` (flat table for Power BI), `dw.v_sentiment_by_month`, `dw.v_product_sentiment` (net sentiment, % negative, avg rating), `dw.v_category_sentiment`, `dw.v_model_vs_rating` (confusion-matrix input), `dw.v_pipeline_runs`.
+**Reconciliation:** `v_run_reconciliation` (per run, `diff` must be 0) and `v_source_reconciliation` (raw = enriched + failed + pending).
 
 ## Roadmap
 

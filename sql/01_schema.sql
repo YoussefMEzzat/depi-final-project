@@ -54,3 +54,32 @@ CREATE TABLE IF NOT EXISTS processing_errors (
 CREATE INDEX IF NOT EXISTS idx_enriched_product_date
     ON enriched_feedback (product, review_date);
 CREATE INDEX IF NOT EXISTS idx_errors_run ON processing_errors (run_id);
+
+-- ---------------------------------------------------------------------------
+-- Pipeline tracking columns (M3/M4). Idempotent: safe on an existing database.
+-- product  = item_id from the source, category = source ('food' / 'product').
+-- ---------------------------------------------------------------------------
+ALTER TABLE processing_runs
+    ADD COLUMN IF NOT EXISTS rows_inserted INT DEFAULT 0,   -- new rows written to raw_feedback
+    ADD COLUMN IF NOT EXISTS error_message TEXT;
+
+ALTER TABLE raw_feedback
+    ADD COLUMN IF NOT EXISTS rating             SMALLINT,
+    ADD COLUMN IF NOT EXISTS status             TEXT NOT NULL DEFAULT 'pending',
+    ADD COLUMN IF NOT EXISTS inference_attempts INT  NOT NULL DEFAULT 0,
+    ADD COLUMN IF NOT EXISTS last_error         TEXT;
+
+ALTER TABLE raw_feedback DROP CONSTRAINT IF EXISTS raw_feedback_status_check;
+ALTER TABLE raw_feedback ADD CONSTRAINT raw_feedback_status_check
+    CHECK (status IN ('pending','enriched','failed'));
+
+ALTER TABLE enriched_feedback
+    ADD COLUMN IF NOT EXISTS rating SMALLINT;   -- star rating kept for model evaluation (not ground truth)
+
+ALTER TABLE processing_errors
+    ADD COLUMN IF NOT EXISTS attempt INT;
+ALTER TABLE processing_errors DROP CONSTRAINT IF EXISTS processing_errors_stage_check;
+ALTER TABLE processing_errors ADD CONSTRAINT processing_errors_stage_check
+    CHECK (stage IN ('ingestion','validation','inference','load','quality','warehouse'));
+
+CREATE INDEX IF NOT EXISTS idx_raw_status ON raw_feedback (status);
